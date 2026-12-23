@@ -62,20 +62,22 @@ async function exportReport(){
  ws.mergeCells("A4:B4");ws.mergeCells("C4:D4");ws.mergeCells("E4:F4");ws.mergeCells("G4:H4");ws.mergeCells("I4:J4");
  const kpis=[["MONTHLY SUMMARY",""],["TOTAL CHECKED",totalChecked],["TOTAL OK",totalOk],["TOTAL NOK",totalNok],["PPM",overallPpm===null?"—":overallPpm]];
  const kcols=[1,3,5,7,9];kpis.forEach(([label,value],i)=>{const c=kcols[i];const l=ws.getCell(4,c);l.value=label;styleCell(l,{fill:i===0?"17365D":"2F75A5",font:"FFFFFF",bold:true,size:9,align:"center"});if(i>0){ws.mergeCells(5,c,5,c+1);const v=ws.getCell(5,c);v.value=value;styleCell(v,{fill:"F5F8FA",font:"243447",bold:true,size:12,align:"center"});if(typeof value==="number")v.numFmt=i===4?"#,##0.0":"#,##0";}});
- ws.mergeCells("A7:N7");ws.getCell("A7").value=hasMissing?"DATE-WISE TOTALS  |  NOTE: Missing Total Checked values are not estimated.":"REJECTION DETAILS • DATE-WISE TOTALS";styleCell(ws.getCell("A7"),{fill:"17365D",font:"FFFFFF",bold:true,size:10});
+ ws.mergeCells("A7:N7");ws.getCell("A7").value=hasMissing?"DATE-WISE REPORT  |  Missing Total Checked values are not estimated.":"DATE-WISE REPORT";styleCell(ws.getCell("A7"),{fill:"17365D",font:"FFFFFF",bold:true,size:10});
  const heads=["DATE","TOTAL CHECKED","TOTAL OK","TOTAL NOK","PPM","IPO","WIDTH","ITEM","LENGTH","BARCODE","UNIT","REJECTION REASON","OPERATION","LOCATION"];heads.forEach((h,i)=>{ws.getCell(8,i+1).value=h;styleCell(ws.getCell(8,i+1),{fill:"2F75A5",font:"FFFFFF",bold:true,align:"center",size:8});});ws.getRow(8).height=25;
- const groups=daily.map(d=>({date:d.date,daily:d,details:rejectionDetails.filter(x=>x.date===d.date)}));
- const extraDates=[...new Set(rejectionDetails.filter(x=>!daily.some(d=>d.date===x.date)).map(x=>x.date))].sort();for(const date of extraDates)groups.push({date,daily:null,details:rejectionDetails.filter(x=>x.date===date)});
+ const monthKeys=[...new Set(daily.map(d=>d.date.slice(0,7)))].sort(),calendar=new Set();
+ for(const mk of monthKeys){const [yy,mm]=mk.split("-").map(Number),days=new Date(yy,mm,0).getDate();for(let day=1;day<=days;day++)calendar.add("\${yy}-"+pad(mm)+"-"+pad(day));}
+ for(const x of rejectionDetails)calendar.add(x.date);
+ const groups=[...calendar].sort().map(date=>({date,daily:daily.find(d=>d.date===date)||null,details:rejectionDetails.filter(x=>x.date===date)}));
  let row=9;
- for(const g of groups){const count=Math.max(1,g.details.length),first=row,last=row+count-1;const d=g.daily;
-  const summary=[displayDate(g.date),d?.checked===null||!d?"NOT IN PPM":d.checked,d?.checked===null||!d?"—":d.checked-d.nok,d?d.nok:"—",d&&d.checked!==null&&d.checked>0?d.nok/d.checked*1e6:"—"];
+ for(const g of groups){const count=Math.max(1,g.details.length),first=row,last=row+count-1,d=g.daily;
+  const summary=[displayDate(g.date),d?.checked===null||!d?"—":d.checked,d?.checked===null||!d?"—":d.checked-d.nok,d?d.nok:0,d&&d.checked!==null&&d.checked>0?d.nok/d.checked*1e6:d&&d.checked===0?"—":d?"—":"0"];
   summary.forEach((v,i)=>{const c=ws.getCell(first,i+1);c.value=v;styleCell(c,{fill:first%2?"FFFFFF":"F5F8FA",font:i===3&&d?.nok?"B42318":"243447",bold:i===0||i===3,align:"center",size:9});if(i>0&&typeof v==="number")c.numFmt=i===4?"#,##0":"#,##0";if(last>first)ws.mergeCells(first,i+1,last,i+1);});
   for(let j=0;j<count;j++){const detail=g.details[j],vals=detail?[detail.ipo,detail.width,detail.item,detail.length,detail.barcode,detail.unit,detail.reason,detail.operation,detail.location]:["","","","","","","","",""];vals.forEach((v,i)=>{const c=ws.getCell(first+j,6+i);c.value=excelCell(v);styleCell(c,{fill:(first+j)%2?"FFFFFF":"F5F8FA",font:"243447",align:"center",size:8});});}
-  if(!d){ws.getCell(first,1).font={name:"Aptos",size:9,bold:true,color:{argb:"FFB42318"}};}
+  if(!d&&g.details.length)ws.getCell(first,1).font={name:"Aptos",size:9,bold:true,color:{argb:"FFB42318"}};
   row=last+1;
  }
  ws.autoFilter={from:{row:8,column:1},to:{row:Math.max(8,row-1),column:14}};ws.eachRow(r=>r.eachCell(c=>{if(c.value!==null&&c.value!==undefined)c.alignment={...c.alignment,vertical:"middle",wrapText:true};}));
- ws.headerFooter.oddFooter="KNEST QUALITY | Page &P of &N";ws.views=[{state:"frozen",ySplit:8}];const buffer=await out.xlsx.writeBuffer();const blob=new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=(sourceFile.name.replace(/\.(xlsx|xlsm|xls)$/i,"")||"KNEST")+"_FINAL_PPM_REPORT.xlsx";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);$("status").textContent="Final single-sheet report downloaded.";
+ ws.headerFooter.oddFooter="KNEST QUALITY | Page &P of &N";const buffer=await out.xlsx.writeBuffer();const blob=new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=(sourceFile.name.replace(/\.(xlsx|xlsm|xls)$/i,"")||"KNEST")+"_FINAL_PPM_REPORT.xlsx";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);$("status").textContent="Final single-sheet report downloaded.";
 }
 $("fileInput").addEventListener("change",e=>{sourceFile=e.target.files[0]||null;if(sourceFile){$("fileName").textContent=sourceFile.name;$("loadBtn").disabled=false;$("clearBtn").disabled=false;$("status").textContent="File selected. Read workbook data."; }});
 $("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("drag");});$("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("drag"));$("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("drag");sourceFile=e.dataTransfer.files[0]||null;if(sourceFile){$("fileName").textContent=sourceFile.name;$("loadBtn").disabled=false;$("clearBtn").disabled=false;}});
