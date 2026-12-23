@@ -39,6 +39,8 @@ function parseSource(){
  }
  if(unmatchedDates.size)addIssue("Rejection date(s) not present in PPM date list: "+[...unmatchedDates].sort().map(displayDate).join(", ")+". Their details are retained in the rejection section but not added to PPM date summary.");
  daily=[...map.values()].sort((a,b)=>a.date.localeCompare(b.date));
+ const monthlyHeader=norm(cellValue(ppm.getCell(2,2))),monthlyTotal=asNum(cellValue(ppm.getCell(3,2))),dailyChecked=daily.reduce((sum,x)=>sum+(x.checked??0),0);
+ if(monthlyHeader.includes("TOTAL CHECKED")&&monthlyTotal!==null&&monthlyTotal!==dailyChecked)addIssue("PPM monthly summary Total Checked ("+fmt(monthlyTotal)+") differs from the sum of available date-wise Total Checked ("+fmt(dailyChecked)+"). Date-wise values are used for the report; confirm missing daily quantities with the source owner.");
  if(rejectionDetails.length===0)addIssue("No valid rejection detail rows were found.");
  if(daily.some(x=>x.checked!==null&&x.checked<x.nok))addIssue("One or more dates have Total Checked lower than Total NOK. Review these values before using the report.");
 }
