@@ -65,7 +65,7 @@ async function exportReport(){
  ws.mergeCells("A7:N7");ws.getCell("A7").value=hasMissing?"DATE-WISE REPORT  |  Missing Total Checked values are not estimated.":"DATE-WISE REPORT";styleCell(ws.getCell("A7"),{fill:"17365D",font:"FFFFFF",bold:true,size:10});
  const heads=["DATE","TOTAL CHECKED","TOTAL OK","TOTAL NOK","PPM","IPO","WIDTH","ITEM","LENGTH","BARCODE","UNIT","REJECTION REASON","OPERATION","LOCATION"];heads.forEach((h,i)=>{ws.getCell(8,i+1).value=h;styleCell(ws.getCell(8,i+1),{fill:"2F75A5",font:"FFFFFF",bold:true,align:"center",size:8});});ws.getRow(8).height=25;
  const monthKeys=[...new Set(daily.map(d=>d.date.slice(0,7)))].sort(),calendar=new Set();
- for(const mk of monthKeys){const [yy,mm]=mk.split("-").map(Number),days=new Date(yy,mm,0).getDate();for(let day=1;day<=days;day++)calendar.add("\${yy}-"+pad(mm)+"-"+pad(day));}
+ for(const mk of monthKeys){const [yy,mm]=mk.split("-").map(Number),days=new Date(yy,mm,0).getDate();for(let day=1;day<=days;day++)calendar.add(String(yy)+"-"+pad(mm)+"-"+pad(day));}
  for(const x of rejectionDetails)calendar.add(x.date);
  const groups=[...calendar].sort().map(date=>({date,daily:daily.find(d=>d.date===date)||null,details:rejectionDetails.filter(x=>x.date===date)}));
  let row=9;
