@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let sourceFile=null, sourceWb=null, daily=[], rejectionDetails=[], issues=[];
+let sourceFile=null, productionFile=null, sourceWb=null, productionWb=null, daily=[], rejectionDetails=[], issues=[];
 const norm=v=>String(v??"").trim().toUpperCase().replace(/\s+/g," ").replace(/[._]/g," ");
 const asNum=v=>{if(v===null||v===undefined||String(v).trim()==="")return null;if(typeof v==="number")return Number.isFinite(v)?v:null;const n=Number(String(v).replace(/,/g,"").trim());return Number.isFinite(n)?n:null};
 const pad=n=>String(n).padStart(2,"0");
@@ -19,30 +19,42 @@ function headers(ws,r){const out={};ws.getRow(r).eachCell((cell,col)=>{out[norm(
 function pick(h,names){for(const n of names){const k=norm(n);if(h[k])return h[k];}return 0;}
 function addIssue(msg){if(!issues.includes(msg))issues.push(msg);}
 function parseSource(){
- const ppm=sourceWb.worksheets.find(s=>/ppm/i.test(s.name));if(!ppm)throw Error("PPM sheet not found. Expected a sheet name containing PPM.");
- const rej=sourceWb.worksheets.find(s=>norm(s.name)==="REJECTION");if(!rej)throw Error("REJECTION sheet not found.");
- const ph=findHeader(ppm,["DATE"]);const rh=findHeader(rej,["DATE","QTY"]);if(!ph)throw Error("Could not find DATE header in PPM sheet.");if(!rh)throw Error("Could not find DATE and QTY headers in REJECTION sheet.");
- const hp=headers(ppm,ph),hr=headers(rej,rh),pDate=pick(hp,["DATE"]),pChecked=pick(hp,["TOTAL CHECKED","TOTAL CHECKED QTY","TOTAL CHECK","CHECKED QTY"]),rDate=pick(hr,["DATE"]),rQty=pick(hr,["QTY","QUANTITY","REJECTION QTY"]),rWidth=pick(hr,["WIDTH","WIDHT"]),rItem=pick(hr,["ITEM","PART NAME","REJECT PART NAME"]),rLength=pick(hr,["LENGTH"]),rIpo=pick(hr,["IPO","IPO CODE"]),rBarcode=pick(hr,["BARCODE","BAR CODE"]),rReason=pick(hr,["REJECTION REASON","REASON","ISSUE/PROBLEM"]),rOperation=pick(hr,["OPERATION"]),rUnit=pick(hr,["UNIT","UNIT OF MFG"]),rLocation=pick(hr,["LOCATION"]);
- if(!pDate||!pChecked)throw Error("PPM sheet must contain DATE and TOTAL CHECKED columns.");if(!rDate||!rQty)throw Error("REJECTION sheet must contain DATE and QTY columns.");
- // Detect the known December workbook date-storage defect: Excel dates Jan-12 through Dec-12 were intended as 1-Dec through 12-Dec.
- let rawDateCells=[];for(let r=ph+1;r<=ppm.rowCount;r++){const v=cellValue(ppm.getRow(r).getCell(pDate));if(v instanceof Date)rawDateCells.push(v);}
- const decRepair=rawDateCells.length>=8&&rawDateCells.filter(d=>d.getDate()===12).length>=8&&rawDateCells.every(d=>d.getDate()===12)&&rawDateCells.some(d=>d.getMonth()===0)&&rawDateCells.some(d=>d.getMonth()===11);
- if(decRepair)addIssue("PPM date correction applied: source dates stored as Jan-12 to Dec-12 were interpreted as 01-Dec to 12-Dec, based on the December report period.");
- const map=new Map();let missingDateCount=0,missingChecked=[];
- for(let r=ph+1;r<=ppm.rowCount;r++){const row=ppm.getRow(r),raw=cellValue(row.getCell(pDate));if(raw===null||raw==="")continue;const d=dateKey(raw,decRepair);if(!d){addIssue("PPM row "+r+": unrecognized date '"+String(raw)+"'.");continue;}const checked=asNum(cellValue(row.getCell(pChecked)));if(!map.has(d))map.set(d,{date:d,checked:null,nok:0,records:0});const item=map.get(d);if(checked!==null){if(item.checked!==null){item.checked+=checked;addIssue(displayDate(d)+": multiple PPM rows found; Total Checked values were added.");}else item.checked=checked;}else missingChecked.push(displayDate(d));}
- if(!map.size)throw Error("No valid dated records found in the PPM sheet.");
- if(missingChecked.length)addIssue("Total Checked is blank for: "+[...new Set(missingChecked)].join(", ")+". These dates remain in the report with PPM unavailable; values are not assumed to be zero.");
- rejectionDetails=[];let invalidQty=0,unmatchedDates=new Set();
- for(let r=rh+1;r<=rej.rowCount;r++){const row=rej.getRow(r),raw=cellValue(row.getCell(rDate));if(raw===null||raw==="")continue;const d=dateKey(raw);if(!d){addIssue("REJECTION row "+r+": unrecognized date; record excluded from date totals.");continue;}const q=asNum(cellValue(row.getCell(rQty)));if(q===null||q<0){invalidQty++;addIssue("REJECTION row "+r+": QTY is blank or invalid; record excluded from NOK total.");continue;}
- const detail={date:d,qty:q,width:rWidth?cellValue(row.getCell(rWidth)):"",item:rItem?cellValue(row.getCell(rItem)):"",length:rLength?cellValue(row.getCell(rLength)):"",ipo:rIpo?cellValue(row.getCell(rIpo)):"",barcode:rBarcode?cellValue(row.getCell(rBarcode)):"",unit:rUnit?cellValue(row.getCell(rUnit)):"",reason:rReason?cellValue(row.getCell(rReason)):"",operation:rOperation?cellValue(row.getCell(rOperation)):"",location:rLocation?cellValue(row.getCell(rLocation)):"",sourceRow:r};
- rejectionDetails.push(detail);if(map.has(d)){const item=map.get(d);item.nok+=q;item.records++;}else unmatchedDates.add(d);
+ const rej=sourceWb.worksheets.find(s=>norm(s.name)==="REJECTION");
+ if(!rej)throw Error("PPM / Rejection workbook में REJECTION sheet नहीं मिली.");
+ const rh=findHeader(rej,["DATE","QTY"]);
+ if(!rh)throw Error("REJECTION sheet में DATE और QTY headers नहीं मिले.");
+ const prodSheet=productionWb.worksheets.find(s=>findHeader(s,["DATE","QTY"]));
+ if(!prodSheet)throw Error("Daily Production Excel में DATE और Qty columns नहीं मिले.");
+ const ph=findHeader(prodSheet,["DATE","QTY"]), hp=headers(prodSheet,ph), hr=headers(rej,rh);
+ const pDate=pick(hp,["DATE"]),pQty=pick(hp,["QTY","QUANTITY","PRODUCTION QTY"]);
+ const rDate=pick(hr,["DATE"]),rQty=pick(hr,["QTY","QUANTITY","REJECTION QTY"]);
+ const rWidth=pick(hr,["WIDTH","WIDHT"]),rItem=pick(hr,["ITEM","PART NAME","REJECT PART NAME"]),rLength=pick(hr,["LENGTH"]),rIpo=pick(hr,["IPO","IPO CODE"]),rBarcode=pick(hr,["BARCODE","BAR CODE"]),rReason=pick(hr,["REJECTION REASON","REASON","ISSUE/PROBLEM"]),rOperation=pick(hr,["OPERATION"]),rUnit=pick(hr,["UNIT","UNIT OF MFG"]),rLocation=pick(hr,["LOCATION"]);
+ if(!pDate||!pQty)throw Error("Daily Production Excel में DATE और Qty columns आवश्यक हैं.");
+ if(!rDate||!rQty)throw Error("REJECTION sheet में DATE और QTY columns आवश्यक हैं.");
+ const map=new Map();let invalidProduction=0;
+ for(let r=ph+1;r<=prodSheet.rowCount;r++){
+  const row=prodSheet.getRow(r),raw=cellValue(row.getCell(pDate));if(raw===null||raw==="")continue;
+  const d=dateKey(raw),q=asNum(cellValue(row.getCell(pQty)));
+  if(!d||q===null||q<0){invalidProduction++;continue;}
+  if(!map.has(d))map.set(d,{date:d,checked:0,nok:0,records:0});
+  map.get(d).checked+=q;
  }
- if(unmatchedDates.size)addIssue("Rejection date(s) not present in PPM date list: "+[...unmatchedDates].sort().map(displayDate).join(", ")+". Their details are retained in the rejection section but not added to PPM date summary.");
+ if(!map.size)throw Error("Daily Production Excel से valid Date और Qty records नहीं मिले.");
+ if(invalidProduction)addIssue(invalidProduction+" Production row(s) में date या Qty invalid था; वे Total Checked में शामिल नहीं किए गए.");
+ addIssue("Total Checked अब Daily Production Excel के Qty कॉलम को date-wise जोड़कर निकाला गया है.");
+ rejectionDetails=[];let unmatchedDates=new Set(),invalidRejections=0;
+ for(let r=rh+1;r<=rej.rowCount;r++){
+  const row=rej.getRow(r),raw=cellValue(row.getCell(rDate));if(raw===null||raw==="")continue;
+  const d=dateKey(raw);if(!d){addIssue("REJECTION row "+r+": unrecognized date; record excluded from date totals.");continue;}
+  const q=asNum(cellValue(row.getCell(rQty)));if(q===null||q<0){invalidRejections++;continue;}
+  const detail={date:d,qty:q,width:rWidth?cellValue(row.getCell(rWidth)):"",item:rItem?cellValue(row.getCell(rItem)):"",length:rLength?cellValue(row.getCell(rLength)):"",ipo:rIpo?cellValue(row.getCell(rIpo)):"",barcode:rBarcode?cellValue(row.getCell(rBarcode)):"",unit:rUnit?cellValue(row.getCell(rUnit)):"",reason:rReason?cellValue(row.getCell(rReason)):"",operation:rOperation?cellValue(row.getCell(rOperation)):"",location:rLocation?cellValue(row.getCell(rLocation)):"",sourceRow:r};
+  rejectionDetails.push(detail);if(map.has(d)){map.get(d).nok+=q;map.get(d).records++;}else unmatchedDates.add(d);
+ }
+ if(invalidRejections)addIssue(invalidRejections+" REJECTION row(s) में QTY blank/invalid था; NOK total में शामिल नहीं किया गया.");
+ if(unmatchedDates.size)addIssue("Rejection date(s) not present in Production date list: "+[...unmatchedDates].sort().map(displayDate).join(", ")+". Details retained below but not included in date-wise PPM totals.");
  daily=[...map.values()].sort((a,b)=>a.date.localeCompare(b.date));
- const monthlyHeader=norm(cellValue(ppm.getCell(2,2))),monthlyTotal=asNum(cellValue(ppm.getCell(3,2))),dailyChecked=daily.reduce((sum,x)=>sum+(x.checked??0),0);
- if(monthlyHeader.includes("TOTAL CHECKED")&&monthlyTotal!==null&&monthlyTotal!==dailyChecked)addIssue("PPM monthly summary Total Checked ("+fmt(monthlyTotal)+") differs from the sum of available date-wise Total Checked ("+fmt(dailyChecked)+"). Date-wise values are used for the report; confirm missing daily quantities with the source owner.");
- if(rejectionDetails.length===0)addIssue("No valid rejection detail rows were found.");
- if(daily.some(x=>x.checked!==null&&x.checked<x.nok))addIssue("One or more dates have Total Checked lower than Total NOK. Review these values before using the report.");
+ if(!rejectionDetails.length)addIssue("No valid rejection detail rows were found.");
+ if(daily.some(x=>x.checked<x.nok))addIssue("One or more dates have Total Checked lower than Total NOK. Review these values before using the report.");
 }
 function render(){
  $("dateCount").textContent=fmt(daily.length);$("recordCount").textContent=fmt(rejectionDetails.length);$("nokCount").textContent=fmt(daily.reduce((a,x)=>a+x.nok,0)+rejectionDetails.filter(x=>!daily.some(d=>d.date===x.date)).reduce((a,x)=>a+x.qty,0));$("checkedCount").textContent=fmt(daily.filter(x=>x.checked!==null).length);
@@ -79,8 +91,18 @@ async function exportReport(){
  ws.autoFilter={from:{row:8,column:1},to:{row:Math.max(8,row-1),column:14}};ws.eachRow(r=>r.eachCell(c=>{if(c.value!==null&&c.value!==undefined)c.alignment={...c.alignment,vertical:"middle",wrapText:true};}));
  ws.headerFooter.oddFooter="KNEST QUALITY | Page &P of &N";const buffer=await out.xlsx.writeBuffer();const blob=new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=(sourceFile.name.replace(/\.(xlsx|xlsm|xls)$/i,"")||"KNEST")+"_FINAL_PPM_REPORT.xlsx";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);$("status").textContent="Final single-sheet report downloaded.";
 }
-$("fileInput").addEventListener("change",e=>{sourceFile=e.target.files[0]||null;if(sourceFile){$("fileName").textContent=sourceFile.name;$("loadBtn").disabled=false;$("clearBtn").disabled=false;$("status").textContent="File selected. Read workbook data."; }});
-$("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("drag");});$("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("drag"));$("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("drag");sourceFile=e.dataTransfer.files[0]||null;if(sourceFile){$("fileName").textContent=sourceFile.name;$("loadBtn").disabled=false;$("clearBtn").disabled=false;}});
-$("loadBtn").addEventListener("click",async()=>{try{$("status").textContent="Reading workbook…";const buffer=await sourceFile.arrayBuffer();sourceWb=new ExcelJS.Workbook();if(/\.xls$/i.test(sourceFile.name)){const legacy=XLSX.read(buffer,{type:"array",cellDates:true});await sourceWb.xlsx.load(XLSX.write(legacy,{bookType:"xlsx",type:"array"}));}else{await sourceWb.xlsx.load(buffer);}issues=[];parseSource();render();$("status").textContent="Workbook read successfully. Verify warnings before export.";}catch(e){$("status").textContent=e.message;$("dataStatus").textContent="Read failed";alert(e.message);}});
+async function readExcelFile(file){
+ const buffer=await file.arrayBuffer(),wb=new ExcelJS.Workbook();
+ if(/\\.xls$/i.test(file.name)){const legacy=XLSX.read(buffer,{type:"array",cellDates:true});await wb.xlsx.load(XLSX.write(legacy,{bookType:"xlsx",type:"array"}));}
+ else await wb.xlsx.load(buffer);
+ return wb;
+}
+function refreshLoadButton(){$("loadBtn").disabled=!(sourceFile&&productionFile);}
+$("fileInput").addEventListener("change",e=>{sourceFile=e.target.files[0]||null;$("fileName").textContent=sourceFile?sourceFile.name:"No file selected";refreshLoadButton();$("clearBtn").disabled=!(sourceFile||productionFile);});
+$("productionInput").addEventListener("change",e=>{productionFile=e.target.files[0]||null;$("productionFileName").textContent=productionFile?productionFile.name:"No file selected";refreshLoadButton();$("clearBtn").disabled=!(sourceFile||productionFile);});
+$("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("drag");});
+$("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("drag"));
+$("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("drag");sourceFile=e.dataTransfer.files[0]||null;$("fileName").textContent=sourceFile?sourceFile.name:"No file selected";refreshLoadButton();$("clearBtn").disabled=!(sourceFile||productionFile);});
+$("loadBtn").addEventListener("click",async()=>{try{$("status").textContent="Reading both Excel workbooks…";sourceWb=await readExcelFile(sourceFile);productionWb=await readExcelFile(productionFile);issues=[];parseSource();render();$("status").textContent="Both workbooks read successfully. Verify warnings before export.";}catch(e){$("status").textContent=e.message;$("dataStatus").textContent="Read failed";alert(e.message);}});
 $("generateBtn").addEventListener("click",()=>exportReport().catch(e=>alert("Report generation failed: "+e.message)));
-$("clearBtn").addEventListener("click",()=>{sourceFile=null;sourceWb=null;daily=[];rejectionDetails=[];issues=[];$("fileInput").value="";$("fileName").textContent="No file selected";$("loadBtn").disabled=true;$("clearBtn").disabled=true;$("generateBtn").disabled=true;$("dateCount").textContent=$("recordCount").textContent=$("nokCount").textContent=$("checkedCount").textContent="—";$("dateRows").innerHTML='<tr><td colspan="6" class="empty">Upload a workbook to preview date-wise values.</td></tr>';$("issuesPanel").hidden=true;$("dataStatus").textContent="Awaiting data";$("status").textContent="Waiting for workbook.";});
+$("clearBtn").addEventListener("click",()=>{sourceFile=null;productionFile=null;sourceWb=null;productionWb=null;daily=[];rejectionDetails=[];issues=[];$("fileInput").value="";$("productionInput").value="";$("fileName").textContent="No file selected";$("productionFileName").textContent="No file selected";$("loadBtn").disabled=true;$("clearBtn").disabled=true;$("generateBtn").disabled=true;$("dateCount").textContent=$("recordCount").textContent=$("nokCount").textContent=$("checkedCount").textContent="—";$("dateRows").innerHTML='<tr><td colspan="6" class="empty">Upload both workbooks to preview date-wise values.</td></tr>';$("issuesPanel").hidden=true;$("dataStatus").textContent="Awaiting data";$("status").textContent="Waiting for workbooks.";});
