@@ -56,3 +56,32 @@
     grid-column:auto;
   }
 }
+
+
+/* Compact the Daily Production / PPM upload tiles */
+.upload-grid .dropzone{
+  min-height:118px;
+  padding:12px 10px;
+  gap:3px;
+}
+.upload-grid .upload-icon{
+  width:26px;
+  height:26px;
+  font-size:15px;
+  margin-bottom:2px;
+}
+.upload-grid .dropzone strong{
+  font-size:11px;
+  line-height:1.3;
+}
+.upload-grid .dropzone>span:not(.upload-icon){
+  font-size:10px;
+  line-height:1.35;
+}
+.upload-grid .dropzone small{
+  font-size:10px;
+  margin-top:3px;
+}
+@media(max-width:700px){
+  .upload-grid .dropzone{min-height:108px;padding:10px}
+}
