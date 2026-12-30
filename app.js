@@ -134,6 +134,22 @@ function bindDropzone(zoneId,inputId,nameId,setFile){
 }
 bindDropzone("dropzone","fileInput","fileName",file=>sourceFile=file);
 bindDropzone("productionDropzone","productionInput","productionFileName",file=>productionFile=file);
-$("loadBtn").addEventListener("click",async()=>{try{$("status").textContent="Reading both Excel workbooks…";sourceWb=await readExcelFile(sourceFile);productionWb=await readExcelFile(productionFile);issues=[];parseSource();render();$("status").textContent="Both workbooks read successfully. Verify warnings before export.";}catch(e){$("status").textContent=e.message;$("dataStatus").textContent="Read failed";alert(e.message);}});
+$("loadBtn").addEventListener("click",async()=>{
+ daily=[];rejectionDetails=[];issues=[];
+ $("generateBtn").disabled=true;$("dateCount").textContent=$("recordCount").textContent=$("nokCount").textContent=$("checkedCount").textContent="—";
+ $("dateRows").innerHTML='<tr><td colspan="6" class="empty">Reading workbooks…</td></tr>';
+ $("issuesPanel").hidden=true;$("dataStatus").textContent="Reading data";
+ try{
+  $("status").textContent="Reading both Excel workbooks…";
+  sourceWb=await readExcelFile(sourceFile);productionWb=await readExcelFile(productionFile);
+  parseSource();render();
+  $("status").textContent="Both workbooks read successfully. Verify warnings before export.";
+ }catch(e){
+  daily=[];rejectionDetails=[];issues=[];
+  $("generateBtn").disabled=true;$("dateRows").innerHTML='<tr><td colspan="6" class="empty">Unable to read workbook. Check the file and try again.</td></tr>';
+  $("dataStatus").textContent="Read failed";$("status").textContent=e.message;
+  alert(e.message);
+ }
+});
 $("generateBtn").addEventListener("click",()=>exportReport().catch(e=>alert("Report generation failed: "+e.message)));
 $("clearBtn").addEventListener("click",()=>{sourceFile=null;productionFile=null;sourceWb=null;productionWb=null;daily=[];rejectionDetails=[];issues=[];$("fileInput").value="";$("productionInput").value="";$("fileName").textContent="No file selected";$("productionFileName").textContent="No file selected";$("loadBtn").disabled=true;$("clearBtn").disabled=true;$("generateBtn").disabled=true;$("dateCount").textContent=$("recordCount").textContent=$("nokCount").textContent=$("checkedCount").textContent="—";$("dateRows").innerHTML='<tr><td colspan="6" class="empty">Upload both workbooks to preview date-wise values.</td></tr>';$("issuesPanel").hidden=true;$("dataStatus").textContent="Awaiting data";$("status").textContent="Waiting for workbooks.";});
