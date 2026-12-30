@@ -8,10 +8,29 @@ const keyDate=(y,m,d)=>`${y}-${pad(m)}-${pad(d)}`;
 const fmt=n=>Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
 const displayDate=k=>{const [y,m,d]=k.split("-");return `${d}/${m}/${y}`;};
 function cellValue(cell){const v=cell?.value;if(v&&typeof v==="object"&&v.result!==undefined)return v.result;return v;}
-function dateKey(v,repairContext=false){
- if(v instanceof Date&&!isNaN(v)){let y=v.getFullYear(),m=v.getMonth()+1,d=v.getDate();if(repairContext&&d===12&&m>=1&&m<=12)return keyDate(y,12,m);return keyDate(y,m,d);}
- if(typeof v==="number"){const p=XLSX.SSF.parse_date_code(v);if(p){let y=p.y,m=p.m,d=p.d;if(repairContext&&d===12&&m>=1&&m<=12)return keyDate(y,12,m);return keyDate(y,m,d);}}
- if(typeof v==="string"){const s=v.trim();let a=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);if(a){let d=+a[1],m=+a[2],y=+a[3];if(d>12&&m<=12)return keyDate(y,m,d);if(m>12&&d<=12)return keyDate(y,d,m);return keyDate(y,m,d);}let b=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(b)return keyDate(+b[1],+b[2],+b[3]);}
+function dateKey(v){
+ const valid=(y,m,d)=>{
+  if(!Number.isInteger(y)||!Number.isInteger(m)||!Number.isInteger(d)||y<1900||y>2200||m<1||m>12||d<1||d>31)return null;
+  const dt=new Date(Date.UTC(y,m-1,d));
+  return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d?keyDate(y,m,d):null;
+ };
+ if(v instanceof Date&&!isNaN(v))return valid(v.getFullYear(),v.getMonth()+1,v.getDate());
+ if(typeof v==="number"){
+  const p=XLSX.SSF.parse_date_code(v);
+  if(p)return valid(p.y,p.m,p.d);
+ }
+ if(typeof v==="string"){
+  const s=v.trim();
+  let a=s.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+  if(a){
+   const first=+a[1],second=+a[2],year=+a[3];
+   if(first>12&&second<=12)return valid(year,second,first);
+   if(second>12&&first<=12)return valid(year,first,second);
+   return valid(year,second,first);
+  }
+  let b=s.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);
+  if(b)return valid(+b[1],+b[2],+b[3]);
+ }
  return null;
 }
 function findHeader(ws,required,limit=30){for(let r=1;r<=Math.min(ws.rowCount,limit);r++){const vals=ws.getRow(r).values.map(norm);if(required.every(x=>vals.includes(x)))return r;}return 0;}
@@ -100,9 +119,21 @@ async function readExcelFile(file){
 function refreshLoadButton(){$("loadBtn").disabled=!(sourceFile&&productionFile);}
 $("fileInput").addEventListener("change",e=>{sourceFile=e.target.files[0]||null;$("fileName").textContent=sourceFile?sourceFile.name:"No file selected";refreshLoadButton();$("clearBtn").disabled=!(sourceFile||productionFile);});
 $("productionInput").addEventListener("change",e=>{productionFile=e.target.files[0]||null;$("productionFileName").textContent=productionFile?productionFile.name:"No file selected";refreshLoadButton();$("clearBtn").disabled=!(sourceFile||productionFile);});
-$("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("drag");});
-$("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("drag"));
-$("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("drag");sourceFile=e.dataTransfer.files[0]||null;$("fileName").textContent=sourceFile?sourceFile.name:"No file selected";refreshLoadButton();$("clearBtn").disabled=!(sourceFile||productionFile);});
+function bindDropzone(zoneId,inputId,nameId,setFile){
+ const zone=$(zoneId);
+ zone.addEventListener("dragover",e=>{e.preventDefault();zone.classList.add("drag");});
+ zone.addEventListener("dragleave",()=>zone.classList.remove("drag"));
+ zone.addEventListener("drop",e=>{
+  e.preventDefault();zone.classList.remove("drag");
+  const file=e.dataTransfer.files?.[0]||null;
+  if(!file)return;
+  if(!/\\.(xlsx|xls|xlsm)$/i.test(file.name)){alert("Please select an Excel workbook (.xlsx, .xls, .xlsm).");return;}
+  setFile(file);$(nameId).textContent=file.name;refreshLoadButton();
+  $("clearBtn").disabled=!(sourceFile||productionFile);
+ });
+}
+bindDropzone("dropzone","fileInput","fileName",file=>sourceFile=file);
+bindDropzone("productionDropzone","productionInput","productionFileName",file=>productionFile=file);
 $("loadBtn").addEventListener("click",async()=>{try{$("status").textContent="Reading both Excel workbooks…";sourceWb=await readExcelFile(sourceFile);productionWb=await readExcelFile(productionFile);issues=[];parseSource();render();$("status").textContent="Both workbooks read successfully. Verify warnings before export.";}catch(e){$("status").textContent=e.message;$("dataStatus").textContent="Read failed";alert(e.message);}});
 $("generateBtn").addEventListener("click",()=>exportReport().catch(e=>alert("Report generation failed: "+e.message)));
 $("clearBtn").addEventListener("click",()=>{sourceFile=null;productionFile=null;sourceWb=null;productionWb=null;daily=[];rejectionDetails=[];issues=[];$("fileInput").value="";$("productionInput").value="";$("fileName").textContent="No file selected";$("productionFileName").textContent="No file selected";$("loadBtn").disabled=true;$("clearBtn").disabled=true;$("generateBtn").disabled=true;$("dateCount").textContent=$("recordCount").textContent=$("nokCount").textContent=$("checkedCount").textContent="—";$("dateRows").innerHTML='<tr><td colspan="6" class="empty">Upload both workbooks to preview date-wise values.</td></tr>';$("issuesPanel").hidden=true;$("dataStatus").textContent="Awaiting data";$("status").textContent="Waiting for workbooks.";});
