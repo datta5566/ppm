@@ -21,14 +21,14 @@ function dateKey(v){
  }
  if(typeof v==="string"){
   const s=v.trim();
-  let a=s.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+  let a=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
   if(a){
    const first=+a[1],second=+a[2],year=+a[3];
    if(first>12&&second<=12)return valid(year,second,first);
    if(second>12&&first<=12)return valid(year,first,second);
    return valid(year,second,first);
   }
-  let b=s.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);
+  let b=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if(b)return valid(+b[1],+b[2],+b[3]);
  }
  return null;
@@ -112,7 +112,7 @@ async function exportReport(){
 }
 async function readExcelFile(file){
  const buffer=await file.arrayBuffer(),wb=new ExcelJS.Workbook();
- if(/\\.xls$/i.test(file.name)){const legacy=XLSX.read(buffer,{type:"array",cellDates:true});await wb.xlsx.load(XLSX.write(legacy,{bookType:"xlsx",type:"array"}));}
+ if(/\.xls$/i.test(file.name)){const legacy=XLSX.read(buffer,{type:"array",cellDates:true});await wb.xlsx.load(XLSX.write(legacy,{bookType:"xlsx",type:"array"}));}
  else await wb.xlsx.load(buffer);
  return wb;
 }
@@ -127,7 +127,7 @@ function bindDropzone(zoneId,inputId,nameId,setFile){
   e.preventDefault();zone.classList.remove("drag");
   const file=e.dataTransfer.files?.[0]||null;
   if(!file)return;
-  if(!/\\.(xlsx|xls|xlsm)$/i.test(file.name)){alert("Please select an Excel workbook (.xlsx, .xls, .xlsm).");return;}
+  if(!/\.(xlsx|xls|xlsm)$/i.test(file.name)){alert("Please select an Excel workbook (.xlsx, .xls, .xlsm).");return;}
   setFile(file);$(nameId).textContent=file.name;refreshLoadButton();
   $("clearBtn").disabled=!(sourceFile||productionFile);
  });
